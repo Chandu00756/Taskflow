@@ -657,6 +657,8 @@ type CatalogItem struct {
 	Visibility       string         `json:"visibility"`
 	DepartmentIDs    datatypes.JSON `json:"department_ids"`
 	Position         int            `json:"position"`
+	// Automation runs approved requests: "" | zoho_joiner | zoho_leaver.
+	Automation string `json:"automation"`
 }
 
 // RequestedItem links a service request ticket to the catalog item ordered.
@@ -834,6 +836,14 @@ type EmailOutbox struct {
 	SentAt     *time.Time `json:"sent_at"`
 	EntityType string     `json:"entity_type"`
 	EntityID   string     `json:"entity_id"`
+	// SendAfter holds a scheduled email (onboarding) until its time.
+	SendAfter *time.Time `gorm:"index" json:"send_after"`
+	// Sensitive marks the sign-in details email: its text is wiped once sent.
+	Sensitive   bool    `json:"sensitive"`
+	Label       string  `json:"label"`
+	Heading     string  `json:"heading"`
+	PeopleJobID *string `gorm:"type:uuid;index" json:"people_job_id"`
+	TemplateID  *string `gorm:"type:uuid" json:"template_id"`
 }
 
 // TableName keeps the outbox name singular.

@@ -161,6 +161,27 @@ function CatalogFieldInput({ field, value, onChange, error }: { field: CatalogFi
           <MultiSelect value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} options={opts} />
         </Field>
       );
+    case 'checklist': {
+      const picked = Array.isArray(value) ? (value as string[]) : [];
+      return (
+        <Field label={field.label} required={field.required} error={error}>
+          {opts.length === 0 ? (
+            <p className="text-sm text-slate-500">No choices available yet.</p>
+          ) : (
+            <div className="grid max-h-64 gap-2 overflow-y-auto rounded-md border border-slate-200 p-3 sm:grid-cols-2">
+              {opts.map((o) => (
+                <Checkbox
+                  key={o.value}
+                  checked={picked.includes(o.value)}
+                  onChange={(on) => onChange(on ? [...picked, o.value] : picked.filter((p) => p !== o.value))}
+                  label={o.label}
+                />
+              ))}
+            </div>
+          )}
+        </Field>
+      );
+    }
     case 'checkbox':
       return (
         <div>

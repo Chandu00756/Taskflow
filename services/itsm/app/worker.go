@@ -55,6 +55,8 @@ func (a *App) tick(ctx context.Context) {
 	a.escalateUnassigned(ctx, db)
 	a.autoCloseResolved(db)
 	a.processContracts(ctx, db)
+	a.syncZohoAll(ctx, db)
+	a.runPeopleJobs(ctx, db)
 	a.deliverEmail(db)
 	a.cleanup(db)
 }
@@ -199,7 +201,7 @@ func (a *App) deliverEmail(db *gorm.DB) {
 	mc := a.mailConfig()
 	if !mc.Enabled() {
 		var batch []EmailOutbox
-		db.Where("status = 'queued'").Order("created_at").Limit(200).Find(&batch)
+		db.Where("status = 'queued' AND (send_after IS NULL OR send_after <= ?)", now()).Order("created_at").Limit(200).Find(&batch)
 		if len(batch) == 0 {
 			return
 		}
@@ -209,6 +211,8 @@ func (a *App) deliverEmail(db *gorm.DB) {
 			log.Printf("itsm email (SMTP not configured) to=%s subject=%q", e.ToAddr, e.Subject)
 		}
 		db.Model(&EmailOutbox{}).Where("id IN ?", ids).Updates(map[string]interface{}{"status": "skipped", "last_error": "SMTP not configured"})
+		// Sign-in details are never kept, sent or not.
+		db.Model(&EmailOutbox{}).Where("id IN ? AND sensitive", ids).Updates(map[string]interface{}{"body": sensitiveRemoved, "html_body": sensitiveRemoved})
 		return
 	}
 	// One delivery run at a time (worker tick and kicks), so the daily
@@ -244,6 +248,7 @@ func (a *App) deliverEmail(db *gorm.DB) {
 		err := db.Raw(`UPDATE itsm_email_outbox SET status = 'sending', updated_at = now()
 			WHERE id IN (SELECT id FROM itsm_email_outbox
 				WHERE status = 'queued' AND attempts < 5 AND (attempts = 0 OR updated_at < now() - attempts * interval '2 minutes')
+					AND (send_after IS NULL OR send_after <= now())
 					AND (NOT ? OR entity_type = 'user')
 				ORDER BY (entity_type = 'user') DESC, created_at LIMIT ? FOR UPDATE SKIP LOCKED)
 			RETURNING *`, accountOnly, limit).Scan(&batch).Error
@@ -274,7 +279,11 @@ func (a *App) deliverEmail(db *gorm.DB) {
 					status = "failed"
 				}
 				log.Printf("itsm email to=%s failed (attempt %d): %v", e.ToAddr, e.Attempts+1, err)
-				db.Model(&EmailOutbox{}).Where("id = ?", e.ID).Updates(map[string]interface{}{"attempts": e.Attempts + 1, "last_error": truncate(err.Error(), 500), "status": status, "updated_at": now()})
+				failed := map[string]interface{}{"attempts": e.Attempts + 1, "last_error": truncate(err.Error(), 500), "status": status, "updated_at": now()}
+				if e.Sensitive && status == "failed" {
+					failed["body"], failed["html_body"] = sensitiveRemoved, sensitiveRemoved
+				}
+				db.Model(&EmailOutbox{}).Where("id = ?", e.ID).Updates(failed)
 				if mailer.Throttled(err) {
 					// More attempts now would only prolong the provider's hold.
 					until := a.mailGate.throttled(now(), truncate(err.Error(), 300))
@@ -286,7 +295,12 @@ func (a *App) deliverEmail(db *gorm.DB) {
 				continue
 			}
 			a.mailGate.delivered()
-			db.Model(&EmailOutbox{}).Where("id = ?", e.ID).Updates(map[string]interface{}{"status": "sent", "sent_at": now(), "attempts": e.Attempts + 1, "last_error": "", "updated_at": now()})
+			sent := map[string]interface{}{"status": "sent", "sent_at": now(), "attempts": e.Attempts + 1, "last_error": "", "updated_at": now()}
+			if e.Sensitive {
+				// The sign-in details are not kept once delivered.
+				sent["body"], sent["html_body"] = sensitiveRemoved, sensitiveRemoved
+			}
+			db.Model(&EmailOutbox{}).Where("id = ?", e.ID).Updates(sent)
 		}
 		if len(batch) < limit {
 			return

@@ -481,7 +481,11 @@ func (a *App) ssoFinishLink(c *Ctx, cfg *SSOConfig, userID string, claims *idCla
 func (a *App) ssoFinishLogin(c *Ctx, cfg *SSOConfig, claims *idClaims) error {
 	var ident SSOIdentity
 	if c.DB().Where("issuer = ? AND subject = ?", cfg.Issuer, claims.Subject).Take(&ident).Error != nil {
-		return errForbidden("This " + cfg.ProviderName + " account is not linked to TaskFlow yet. Sign in with your password once, then link it from your profile.")
+		linked, ok := a.ssoAutoLink(c, cfg, claims)
+		if !ok {
+			return errForbidden("This " + cfg.ProviderName + " account is not linked to TaskFlow yet. Sign in with your password once, then link it from your profile.")
+		}
+		ident = *linked
 	}
 	r, ok := findAccount(c.DB(), "id = ?", ident.UserID)
 	if !ok || r.OrgID == nil || *r.OrgID != cfg.OrgID {
@@ -501,6 +505,34 @@ func (a *App) ssoFinishLogin(c *Ctx, cfg *SSOConfig, claims *idClaims) error {
 	c.DB().Table("users").Where("id = ?", r.ID).Updates(map[string]interface{}{"failed_login_attempts": 0, "locked_until": nil})
 	a.securityAudit(c, r, "sso_login", "signed in with "+cfg.ProviderName+" ("+claims.Email+")")
 	return a.afterFirstFactor(c, r.ID, r.Role)
+}
+
+// ssoAutoLink links a provider account on its first sign-in when its verified
+// email is on the organization's own domain and is exactly the email of an
+// active TaskFlow account there (joiners are created with their work email).
+func (a *App) ssoAutoLink(c *Ctx, cfg *SSOConfig, claims *idClaims) (*SSOIdentity, bool) {
+	email := strings.ToLower(strings.TrimSpace(claims.Email))
+	if claims.EmailVerified == nil || !*claims.EmailVerified || cfg.AllowedDomain == "" || emailDomain(email) != strings.ToLower(cfg.AllowedDomain) {
+		return nil, false
+	}
+	var userID string
+	c.DB().Table("users").Select("id").Where("LOWER(email) = ? AND org_id = ? AND is_active", email, cfg.OrgID).Scan(&userID)
+	if userID == "" {
+		return nil, false
+	}
+	var n int64
+	c.DB().Model(&SSOIdentity{}).Where("user_id = ? AND issuer = ?", userID, cfg.Issuer).Count(&n)
+	if n > 0 {
+		return nil, false // linked to a different provider account
+	}
+	ident := SSOIdentity{Base: Base{OrgID: cfg.OrgID}, UserID: userID, Issuer: cfg.Issuer, Subject: claims.Subject, Email: email}
+	if c.DB().Create(&ident).Error != nil {
+		return nil, false
+	}
+	if r, ok := findAccount(c.DB(), "id = ?", userID); ok {
+		a.securityAudit(c, r, "sso_linked", "linked "+cfg.ProviderName+" account "+email+" on first sign-in")
+	}
+	return &ident, true
 }
 
 // GET /sso/link — the caller's link status.

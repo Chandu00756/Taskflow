@@ -26,7 +26,12 @@ type CatalogField struct {
 	Required    bool     `json:"required"`
 	Choices     []string `json:"choices,omitempty"`
 	Placeholder string   `json:"placeholder,omitempty"`
+	// Source fills Choices from the organization's Zoho copy:
+	// zoho_department | zoho_designation | zoho_user | zoho_location | zoho_group.
+	Source string `json:"source,omitempty"`
 }
+
+var catalogFieldSources = []string{"", "zoho_department", "zoho_designation", "zoho_user", "zoho_location", "zoho_group"}
 
 func (c *Ctx) catalogVisible(item *CatalogItem) bool {
 	if c.P.IsAgent {
@@ -77,7 +82,8 @@ func catalogItemJSON(it *CatalogItem) map[string]interface{} {
 		"quantity_enabled": it.QuantityEnabled, "fields": fields, "approval_required": it.ApprovalRequired, "approver_type": it.ApproverType,
 		"approver_ids": stringsFrom(it.ApproverIDs), "delivery_group_id": it.DeliveryGroupID, "delivery_agent_id": it.DeliveryAgentID,
 		"product_id": it.ProductID, "allow_attachments": it.AllowAttachments, "visibility": it.Visibility,
-		"department_ids": stringsFrom(it.DepartmentIDs), "position": it.Position, "created_at": it.CreatedAt, "updated_at": it.UpdatedAt}
+		"department_ids": stringsFrom(it.DepartmentIDs), "position": it.Position, "automation": it.Automation,
+		"created_at": it.CreatedAt, "updated_at": it.UpdatedAt}
 }
 
 func (a *App) getCatalogItem(c *Ctx) error {
@@ -85,7 +91,11 @@ func (a *App) getCatalogItem(c *Ctx) error {
 	if err := c.T(&CatalogItem{}).Where("id = ?", c.Param("id")).Take(&it).Error; err != nil || !c.catalogVisible(&it) {
 		return errNotFound("catalog item")
 	}
-	return c.JSON(http.StatusOK, catalogItemJSON(&it))
+	out := catalogItemJSON(&it)
+	if fields, _ := out["fields"].([]CatalogField); len(fields) > 0 {
+		out["fields"] = fillZohoChoices(c.DB(), c.P.OrgID, fields)
+	}
+	return c.JSON(http.StatusOK, out)
 }
 
 func (a *App) saveCatalogCategory(create bool) handlerFunc {
@@ -148,6 +158,7 @@ func (a *App) saveCatalogItem(create bool) handlerFunc {
 			Visibility       *string         `json:"visibility"`
 			DepartmentIDs    *[]string       `json:"department_ids"`
 			Position         *int            `json:"position"`
+			Automation       *string         `json:"automation"`
 		}
 		if err := c.Bind(&in); err != nil {
 			return err
@@ -195,10 +206,15 @@ func (a *App) saveCatalogItem(create bool) handlerFunc {
 				if seen[f.Name] || strings.TrimSpace(f.Label) == "" {
 					errs["fields"] = fmt.Sprintf("field %d needs a unique name and a label", i+1)
 				}
-				if !oneOf(f.Type, "text", "paragraph", "number", "dropdown", "checkbox", "date", "multi_select") {
+				if !oneOf(f.Type, "text", "paragraph", "number", "dropdown", "checkbox", "date", "multi_select", "checklist") {
 					errs["fields"] = fmt.Sprintf("field %d has an unsupported type", i+1)
 				}
-				if oneOf(f.Type, "dropdown", "multi_select") && len(f.Choices) == 0 {
+				if !oneOf(f.Source, catalogFieldSources...) || f.Source != "" && !oneOf(f.Type, "dropdown", "multi_select", "checklist") {
+					errs["fields"] = fmt.Sprintf("field %d: Zoho choices only fit a dropdown, multi-select or checkboxes", i+1)
+				}
+				if f.Source != "" {
+					f.Choices = nil // filled from Zoho when the form is shown
+				} else if oneOf(f.Type, "dropdown", "multi_select", "checklist") && len(f.Choices) == 0 {
 					errs["fields"] = fmt.Sprintf("field %d needs choices", i+1)
 				}
 				seen[f.Name] = true
@@ -254,6 +270,20 @@ func (a *App) saveCatalogItem(create bool) handlerFunc {
 		}
 		if in.Position != nil {
 			it.Position = *in.Position
+		}
+		if in.Automation != nil {
+			if !oneOf(*in.Automation, "", "zoho_joiner", "zoho_leaver") {
+				errs["automation"] = "is invalid"
+			} else {
+				it.Automation = *in.Automation
+			}
+		}
+		if it.Automation != "" && len(errs) == 0 {
+			var defs []CatalogField
+			_ = json.Unmarshal(it.Fields, &defs)
+			for k, v := range checkAutomationForm(it.Automation, it.ApprovalRequired, defs) {
+				errs[k] = v
+			}
 		}
 		if len(errs) > 0 {
 			return errValidation(errs)
@@ -314,6 +344,7 @@ func (a *App) placeRequest(c *Ctx) error {
 	}
 	var defs []CatalogField
 	_ = json.Unmarshal(it.Fields, &defs)
+	defs = fillZohoChoices(c.DB(), c.P.OrgID, defs)
 	errs := map[string]string{}
 	lines := []string{}
 	clean := map[string]interface{}{}
@@ -324,11 +355,15 @@ func (a *App) placeRequest(c *Ctx) error {
 			b, _ := v.(bool)
 			clean[f.Name] = b
 			sv = map[bool]string{true: "Yes", false: "No"}[b]
-		} else if f.Type == "multi_select" {
+		} else if f.Type == "multi_select" || f.Type == "checklist" {
 			list, _ := v.([]interface{})
 			parts := []string{}
 			for _, x := range list {
-				parts = append(parts, rules.Stringify(x))
+				p := rules.Stringify(x)
+				if f.Source != "" && !oneOf(p, f.Choices...) {
+					errs["fields."+f.Name] = f.Label + " has an invalid choice"
+				}
+				parts = append(parts, p)
 			}
 			clean[f.Name] = parts
 			sv = strings.Join(parts, ", ")

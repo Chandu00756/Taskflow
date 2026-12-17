@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import {
-  BadgeCheck, Bell, BookOpen, GitBranch, Boxes, CalendarClock, Clock3, FileText, FormInput, Gauge, Headphones, KeyRound, LayoutGrid, Mail, MapPin, Megaphone, MessageSquareText, PhoneCall, ScrollText, Settings2, ShoppingBag, Smile, Tags, UserPlus, Users, Workflow, Wand2, Network, Users2,
+  BadgeCheck, Bell, BookOpen, MailPlus, Plug, GitBranch, Boxes, CalendarClock, Clock3, FileText, FormInput, Gauge, Headphones, KeyRound, LayoutGrid, Mail, MapPin, Megaphone, MessageSquareText, PhoneCall, ScrollText, Settings2, ShoppingBag, Smile, Tags, UserPlus, Users, Workflow, Wand2, Network, Users2,
 } from 'lucide-react';
 import { PageHeader } from '@/components/desk/kit';
 import { useCan } from '@/lib/itsm/hooks';
@@ -16,6 +16,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
       { href: '/admin/account', title: 'Account & helpdesk', text: 'Organization, branding, portal, security policy, ticket numbering', icon: Settings2, priv: 'settings.manage' },
       { href: '/admin/audit-log', title: 'Audit log', text: 'Every administrative change, who made it and when', icon: ScrollText, priv: 'settings.manage' },
       { href: '/admin/email-outbox', title: 'Email delivery log', text: 'Outgoing notifications and their delivery status', icon: Mail, priv: 'settings.manage' },
+      { href: '/admin/integrations', title: 'Integrations', text: 'Connect Zoho for joiners, leavers and request forms', icon: Plug, priv: 'settings.manage' },
     ],
   },
   {
@@ -57,6 +58,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
     title: 'Service management',
     items: [
       { href: '/admin/catalog', title: 'Service catalog', text: 'Requestable items, forms and approvals', icon: ShoppingBag, priv: 'catalog.manage' },
+      { href: '/admin/onboarding-emails', title: 'Onboarding emails', text: 'Emails joiner and leaver requests send, and when', icon: MailPlus, priv: 'settings.manage' },
       { href: '/solutions/manage', title: 'Knowledge base', text: 'Categories, folders and visibility', icon: BookOpen, priv: 'solutions.manage' },
       { href: '/admin/announcements', title: 'Announcements', text: 'Banners for agents and the portal', icon: Megaphone, priv: 'announcements.manage' },
       { href: '/assets/types', title: 'Asset types', text: 'CMDB hierarchy and type-specific fields', icon: Boxes, priv: 'assets.manage' },

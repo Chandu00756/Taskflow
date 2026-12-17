@@ -941,6 +941,11 @@ func (a *App) listOutbox(c *Ctx) error {
 	q().Count(&total)
 	var items []EmailOutbox
 	q().Order("created_at DESC").Offset(pg.Offset()).Limit(pg.PerPage).Find(&items)
+	for i := range items {
+		if items[i].Sensitive {
+			items[i].Body, items[i].HTMLBody = "(sign-in details hidden)", ""
+		}
+	}
 	return c.JSON(http.StatusOK, ListResponse{Items: items, Total: total, Page: pg.Page, PerPage: pg.PerPage})
 }
 

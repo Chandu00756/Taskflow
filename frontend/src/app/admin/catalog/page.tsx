@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CrudPage } from '@/components/desk/crud';
-import { StatusBadge, Tabs } from '@/components/desk/kit';
+import { Btn, StatusBadge, Tabs } from '@/components/desk/kit';
 import { FieldDefsEditor, FieldDef } from '@/components/desk/editors';
 import { CatalogIcon, CATALOG_ICON_NAMES } from '@/components/desk/catalog-icon';
 import { useAgentOptions, useDepartmentOptions, useGroupOptions } from '@/components/desk/pickers';
@@ -13,8 +13,24 @@ import type { CatalogCategory, CatalogItem } from '@/lib/itsm/types';
 
 const FIELD_TYPES = [
   { value: 'text', label: 'Text' }, { value: 'paragraph', label: 'Paragraph' }, { value: 'number', label: 'Number' }, { value: 'dropdown', label: 'Dropdown' },
-  { value: 'multi_select', label: 'Multi-select' }, { value: 'checkbox', label: 'Checkbox' }, { value: 'date', label: 'Date' },
+  { value: 'multi_select', label: 'Multi-select' }, { value: 'checklist', label: 'Checkboxes (pick several)' }, { value: 'checkbox', label: 'Checkbox' }, { value: 'date', label: 'Date' },
 ];
+
+const ZOHO_SOURCES = [
+  { value: 'zoho_department', label: 'Zoho departments' },
+  { value: 'zoho_designation', label: 'Zoho job titles' },
+  { value: 'zoho_user', label: 'Zoho people' },
+  { value: 'zoho_location', label: 'Zoho locations' },
+  { value: 'zoho_group', label: 'Zoho groups' },
+];
+
+const AUTOMATIONS = [
+  { value: '', label: 'None' },
+  { value: 'zoho_joiner', label: 'New joiner (Zoho and TaskFlow accounts, onboarding emails)' },
+  { value: 'zoho_leaver', label: 'Leaver (switch off accounts, leaver emails)' },
+];
+
+type AutomationForms = { zoho_connected: boolean; forms: Record<string, FieldDef[]> };
 
 export default function CatalogAdminPage() {
   const [tab, setTab] = React.useState('items');
@@ -22,6 +38,8 @@ export default function CatalogAdminPage() {
   const agents = useAgentOptions();
   const groups = useGroupOptions();
   const depts = useDepartmentOptions();
+  const autoForms = useQuery({ queryKey: ['catalog', 'automation-forms'], queryFn: () => v2.get<AutomationForms>('/catalog/automation-forms') });
+  const sources = autoForms.data?.zoho_connected ? ZOHO_SOURCES : undefined;
   const categories = cats.data?.categories ?? [];
   return (
     <>
@@ -54,7 +72,32 @@ export default function CatalogAdminPage() {
             { name: 'delivery_hours', label: 'Delivery time (business hours)', type: 'number', span: 1 },
             { name: 'quantity_enabled', label: 'Allow requesting multiple', type: 'checkbox' },
             { name: 'allow_attachments', label: 'Allow attachments', type: 'checkbox' },
-            { name: 'fields', label: 'Request form', type: 'custom', render: (v, onChange) => <FieldDefsEditor value={(v as FieldDef[]) ?? []} onChange={onChange} types={FIELD_TYPES} withRequired /> },
+            {
+              name: 'automation',
+              label: 'Automation after approval',
+              type: 'select',
+              options: AUTOMATIONS,
+              hint: autoForms.data && !autoForms.data.zoho_connected ? 'Connect Zoho in Admin > Integrations first.' : 'Needs approval and the standard form fields.',
+            },
+            {
+              name: 'fields',
+              label: 'Request form',
+              type: 'custom',
+              render: (v, onChange, values) => {
+                const standard = autoForms.data?.forms[String(values.automation ?? '')];
+                return (
+                  <div className="space-y-2">
+                    {standard && (
+                      <div className="flex items-center justify-between gap-2 rounded-md bg-blue-50 p-2 text-xs text-blue-900">
+                        <span>This automation reads fixed fields. Start from the standard form, then adjust labels or add fields.</span>
+                        <Btn size="xs" onClick={() => onChange(standard.map((f) => ({ ...f })))}>Use the standard form</Btn>
+                      </div>
+                    )}
+                    <FieldDefsEditor value={(v as FieldDef[]) ?? []} onChange={onChange} types={FIELD_TYPES} withRequired sources={sources} />
+                  </div>
+                );
+              },
+            },
             { name: 'approval_required', label: 'Requires approval', type: 'toggle' },
             { name: 'approver_type', label: 'Approver', type: 'select', span: 1, show: (v) => !!v.approval_required, options: [{ value: 'reporting_manager', label: "Requester's manager" }, { value: 'department_head', label: 'Department head' }, { value: 'specific', label: 'Specific people' }] },
             { name: 'approver_ids', label: 'Approvers', type: 'multiselect', options: agents, show: (v) => !!v.approval_required && v.approver_type === 'specific' },
@@ -63,8 +106,8 @@ export default function CatalogAdminPage() {
             { name: 'visibility', label: 'Visible to', type: 'select', span: 1, options: [{ value: 'all', label: 'Everyone' }, { value: 'departments', label: 'Selected departments' }] },
             { name: 'department_ids', label: 'Departments', type: 'multiselect', options: depts, show: (v) => v.visibility === 'departments' },
           ]}
-          defaults={{ name: '', category_id: categories[0]?.id ?? '', short_description: '', description: '', icon: 'package', status: 'draft', cost: 0, delivery_hours: 24, quantity_enabled: false, allow_attachments: true, fields: [], approval_required: false, approver_type: 'reporting_manager', approver_ids: [], delivery_group_id: '', delivery_agent_id: '', visibility: 'all', department_ids: [] }}
-          toForm={(r) => ({ ...r, category_id: r.category_id ?? '', delivery_group_id: r.delivery_group_id ?? '', delivery_agent_id: r.delivery_agent_id ?? '' })}
+          defaults={{ name: '', category_id: categories[0]?.id ?? '', short_description: '', description: '', icon: 'package', status: 'draft', cost: 0, delivery_hours: 24, quantity_enabled: false, allow_attachments: true, fields: [], approval_required: false, approver_type: 'reporting_manager', approver_ids: [], delivery_group_id: '', delivery_agent_id: '', visibility: 'all', department_ids: [], automation: '' }}
+          toForm={(r) => ({ ...r, category_id: r.category_id ?? '', delivery_group_id: r.delivery_group_id ?? '', delivery_agent_id: r.delivery_agent_id ?? '', automation: r.automation ?? '' })}
           toPayload={(v) => ({ ...v, cost: Number(v.cost || 0), delivery_hours: Number(v.delivery_hours || 0) })}
           onSaved={() => cats.refetch()}
           drawerWidth="max-w-3xl"

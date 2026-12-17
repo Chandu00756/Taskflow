@@ -454,7 +454,7 @@ func EnsureSchema(db *gorm.DB) error {
 	if err := db.AutoMigrate(AllModels()...); err != nil {
 		return err
 	}
-	if err := db.AutoMigrate(append(SecurityModels(), SSOModels()...)...); err != nil {
+	if err := db.AutoMigrate(append(append(SecurityModels(), SSOModels()...), ZohoModels()...)...); err != nil {
 		return err
 	}
 	// Ticket numbers and per-entity uniqueness.

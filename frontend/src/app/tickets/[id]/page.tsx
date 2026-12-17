@@ -11,6 +11,7 @@ import { CategoryPicker, CustomFields, AttachmentList } from '@/components/desk/
 import { Markdown } from '@/components/desk/markdown';
 import { ActivityPanel, AssociationsPanel, Composer, ConversationThread, TasksPanel, TimePanel } from '@/components/desk/record-panels';
 import { WorkItemFromTicket } from '@/components/projects/from-ticket';
+import { AutomationCard } from '@/components/desk/automation';
 import { TicketProjectCard } from '@/components/projects/ticket-project';
 import { useAgentOptions, useGroupOptions, useDepartmentOptions } from '@/components/desk/pickers';
 import { v2, parseApiError } from '@/lib/itsm/api';
@@ -186,6 +187,7 @@ export default function TicketDetailPage() {
             </div>
           </Card>
           {data.requested_items && data.requested_items.length > 0 && <RequestedItems ticketId={id} items={data.requested_items} />}
+          {data.requested_items && data.requested_items.length > 0 && <AutomationCard ticketId={id} canManage={can('tickets.manage')} />}
           <Tabs
             value={tab}
             onChange={setTab}

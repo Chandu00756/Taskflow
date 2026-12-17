@@ -1700,6 +1700,41 @@ def tool_record_action(client: TaskflowClient, args: dict) -> Any:
     return {"action": f"{res.name}.{name}", "id": rid, "result": _trim(result)}
 
 
+def tool_remove_approver(client: TaskflowClient, args: dict) -> Any:
+    reason = str(args.get("reason") or "").strip()
+    if not reason:
+        raise ToolError("reason is required (it is kept on the approval and in the audit log).")
+    approval = str(args.get("approval") or "").strip()
+    record = str(args.get("record") or "").strip().upper()
+    who = _normalize(args.get("approver") or "")
+    if approval:
+        ids = [_segment(approval, "approval")]
+    elif record:
+        if not who:
+            raise ToolError('Name the approver to remove (name or email), or "all" for every pending approver.')
+        pending = [
+            a
+            for a in items_of(client.get("/approvals", {"scope": "all", "status": "requested"}))
+            if str((a.get("record") or {}).get("display_id") or "").upper() == record and a.get("status") == "requested"
+        ]
+        if who != "all":
+            pending = [
+                a
+                for a in pending
+                if who in (_normalize((a.get("approver") or {}).get("name")), _normalize((a.get("approver") or {}).get("email")))
+            ]
+        if not pending:
+            raise ToolError(f"No pending approval on {record} matches '{args.get('approver')}'.")
+        ids = [a["id"] for a in pending]
+    else:
+        raise ToolError("Give either approval (its id) or record (e.g. CHN-37) with approver.")
+    removed = []
+    for aid in ids:
+        client.request("DELETE", f"/approvals/{aid}", params={"reason": reason})
+        removed.append(aid)
+    return {"removed": removed, "reason": reason}
+
+
 def tool_add_category(client: TaskflowClient, args: dict) -> Any:
     entity = _segment(args.get("entity") or "ticket", "entity")
     field = _segment(args.get("field") or "category", "field")
@@ -2211,6 +2246,25 @@ TOOLS: list[Tool] = [
         tool_record_action,
         read_only=False,
         open_world=True,
+    ),
+    Tool(
+        "remove_approver",
+        "Remove approver",
+        "Account admins: take an approver off a pending approval (e.g. someone who left). The approval is kept as "
+        "cancelled with the reason; the record follows the approvers left, and a change with none left goes back "
+        'to planning. Give record (e.g. CHN-37) with approver (name, email or "all"), or one approval id.',
+        _schema(
+            {
+                "record": {"type": "string", "description": "Display ID of the change or ticket, e.g. CHN-37."},
+                "approver": {"type": "string", "description": 'Approver name or email, or "all".'},
+                "approval": {"type": "string", "description": "One approval id, instead of record + approver."},
+                "reason": {"type": "string", "description": "Why the approver is removed."},
+            },
+            ("reason",),
+        ),
+        tool_remove_approver,
+        read_only=False,
+        destructive=True,
     ),
     Tool(
         "add_category",

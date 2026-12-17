@@ -4,10 +4,10 @@ import * as React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Btn, SelectBox, TextInput } from './kit';
 
-export type FieldDef = { name: string; label: string; type: string; choices?: string[]; required?: boolean };
+export type FieldDef = { name: string; label: string; type: string; choices?: string[]; required?: boolean; source?: string };
 
 /** Editor for a list of form field definitions (asset types, catalog items). */
-export function FieldDefsEditor({ value, onChange, types, withRequired = false }: { value: FieldDef[]; onChange: (v: FieldDef[]) => void; types: { value: string; label: string }[]; withRequired?: boolean }) {
+export function FieldDefsEditor({ value, onChange, types, withRequired = false, sources }: { value: FieldDef[]; onChange: (v: FieldDef[]) => void; types: { value: string; label: string }[]; withRequired?: boolean; sources?: { value: string; label: string }[] }) {
   const rows = value ?? [];
   const update = (i: number, patch: Partial<FieldDef>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
@@ -22,7 +22,10 @@ export function FieldDefsEditor({ value, onChange, types, withRequired = false }
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
-          {(r.type === 'dropdown' || r.type === 'multi_select') && (
+          {(r.type === 'dropdown' || r.type === 'multi_select' || r.type === 'checklist') && sources && sources.length > 0 && (
+            <SelectBox className="mt-2" value={r.source ?? ''} onChange={(v) => update(i, { source: v, choices: v ? [] : r.choices })} options={[{ value: '', label: 'Choices typed below' }, ...sources]} />
+          )}
+          {(r.type === 'dropdown' || r.type === 'multi_select' || r.type === 'checklist') && !r.source && (
             <TextInput className="mt-2" value={(r.choices ?? []).join(', ')} placeholder="Choices, separated by commas" onChange={(e) => update(i, { choices: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} />
           )}
           {withRequired && (

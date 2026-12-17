@@ -411,10 +411,12 @@ export interface Software {
 export interface CatalogField {
   name: string;
   label: string;
-  type: 'text' | 'paragraph' | 'number' | 'dropdown' | 'checkbox' | 'date' | 'multi_select';
+  type: 'text' | 'paragraph' | 'number' | 'dropdown' | 'checkbox' | 'date' | 'multi_select' | 'checklist';
   required?: boolean;
   choices?: string[];
   placeholder?: string;
+  /** Choices come from the organization's Zoho copy. */
+  source?: '' | 'zoho_department' | 'zoho_designation' | 'zoho_user' | 'zoho_location' | 'zoho_group';
 }
 
 export interface CatalogCategory {
@@ -446,6 +448,8 @@ export interface CatalogItem {
   visibility: string;
   department_ids: string[];
   position: number;
+  /** Runs approved requests: '' | 'zoho_joiner' | 'zoho_leaver'. */
+  automation?: string;
 }
 
 export interface KBFolder {
@@ -1063,4 +1067,72 @@ export interface Cycle {
   total: number;
   done: number;
   progress: number;
+}
+
+// --- Zoho integration, joiners and leavers ---------------------------------
+
+export interface ZohoStatus {
+  connected: boolean;
+  data_center: string;
+  client_id: string;
+  has_secret: boolean;
+  mail_domain: string;
+  zoho_org_id: string;
+  zoho_org_name: string;
+  mail_ready: boolean;
+  scopes: string[];
+  missing_scopes: string[];
+  connected_at: string | null;
+  last_sync_at: string | null;
+  last_sync_error: string;
+  counts: Record<string, number>;
+  redirect_uri: string;
+  wanted_scopes: string[];
+}
+
+export interface OnboardingEmail {
+  id: string;
+  flow: 'joiner' | 'leaver';
+  name: string;
+  subject: string;
+  title: string;
+  body: string;
+  button_label: string;
+  button_url: string;
+  recipient: 'personal' | 'work' | 'manager' | 'handover';
+  anchor: 'approved' | 'account_ready' | 'start_date' | 'last_day';
+  offset_days: number;
+  send_hour: number;
+  credentials: boolean;
+  enabled: boolean;
+  position: number;
+}
+
+export interface PeopleJob {
+  id: string;
+  kind: 'joiner' | 'leaver';
+  state: 'queued' | 'running' | 'waiting_password' | 'waiting_date' | 'done' | 'failed' | 'cancelled';
+  step: string;
+  work_email: string;
+  personal_email: string;
+  mailbox: boolean;
+  zoho_user_id: string;
+  taskflow_user_id: string | null;
+  account_ready_at: string | null;
+  run_after: string | null;
+  attempts: number;
+  last_error: string;
+}
+
+export interface AutomationEmail {
+  id: string;
+  label: string;
+  to: string;
+  subject: string;
+  body: string;
+  status: string;
+  send_after: string | null;
+  sent_at: string | null;
+  sensitive: boolean;
+  last_error: string;
 }

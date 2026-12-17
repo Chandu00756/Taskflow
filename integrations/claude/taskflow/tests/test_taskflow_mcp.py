@@ -170,7 +170,18 @@ class FakeTaskflow(BaseHTTPRequestHandler):
             other = {"id": "p4", "display_id": "PRB-4", "subject": "Theirs", "status": "open", "agent_id": RAVI["id"]}
             return self._send(200, {"items": [mine, closed, other]})
         if method == "GET" and path == "/approvals":
-            return self._send(200, {"items": [{"id": "ap1", "status": "requested", "entity_type": "change"}]})
+            if query.get("scope") != "all":
+                return self._send(200, {"items": [{"id": "ap1", "status": "requested", "entity_type": "change"}]})
+            return self._send(
+                200,
+                {
+                    "items": [
+                        {"id": "ap2", "status": "requested", "approver": RAVI, "record": {"display_id": "CHN-37"}},
+                        {"id": "ap3", "status": "requested", "approver": RAVINA, "record": {"display_id": "CHN-37"}},
+                        {"id": "ap4", "status": "requested", "approver": RAVI, "record": {"display_id": "CHN-24"}},
+                    ]
+                },
+            )
         if method == "GET" and path == "/teams":
             return self._send(200, {"items": [{"id": "t1", "name": "Vendor squad"}]})
         if method == "GET" and path == "/classifications":
@@ -354,6 +365,7 @@ def test_initialize_and_tool_list(mcp):
         "delete_record",
         "record_action",
         "add_category",
+        "remove_approver",
         "my_work",
         "log_progress",
     }
@@ -851,3 +863,17 @@ def test_ticket_requester_by_name_email_or_me(mcp):
     assert not failed and last("POST", "/tickets")["body"]["requester_id"] == ME["id"]
     failed, text = mcp.call("update_ticket", ticket="INC-12", requester="Ravi")
     assert failed and "several persons" in text
+
+
+def test_remove_approver(mcp):
+    failed, out = mcp.call("remove_approver", record="chn-37", approver="Ravi Kumar", reason="left the organisation")
+    assert not failed and out["removed"] == ["ap2"]
+    assert last("DELETE", "/approvals/ap2")["query"]["reason"] == "left the organisation"
+    failed, out = mcp.call("remove_approver", record="CHN-37", approver="all", reason="owner request")
+    assert not failed and out["removed"] == ["ap2", "ap3"]
+    failed, out = mcp.call("remove_approver", approval="ap4", reason="x")
+    assert not failed and out["removed"] == ["ap4"]
+    failed, text = mcp.call("remove_approver", record="CHN-37", approver="Nobody", reason="x")
+    assert failed and "No pending approval" in text
+    failed, text = mcp.call("remove_approver", record="CHN-37", approver="all")
+    assert failed

@@ -8,10 +8,10 @@ import { AlertTriangle, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { RecordDetail } from '@/components/desk/itil';
 import { changePayload, changeToForm, useChangeFields } from '@/components/desk/itil-config';
-import { Avatar, Btn, Card, Field, Modal, MultiSelect, PriorityBadge, SelectBox, StatusBadge, Badge } from '@/components/desk/kit';
+import { Avatar, Btn, Card, Field, Modal, MultiSelect, PriorityBadge, SelectBox, StatusBadge, Badge, TextArea } from '@/components/desk/kit';
 import { useAgentOptions, useGroupOptions } from '@/components/desk/pickers';
 import { v2, parseApiError } from '@/lib/itsm/api';
-import { useCan, useChangeTypes } from '@/lib/itsm/hooks';
+import { useCan, useChangeTypes, useMe } from '@/lib/itsm/hooks';
 import { fmtDateTime, labelize, timeAgo } from '@/lib/itsm/format';
 import type { Approval, Change } from '@/lib/itsm/types';
 
@@ -52,7 +52,7 @@ export default function ChangePage() {
               <ApprovalRequest open={approvalOpen} onClose={() => setApprovalOpen(false)} changeId={c.id} onDone={refresh} />
             </>
           ) : null,
-        topContent: (_c, d) => {
+        topContent: (_c, d, refresh) => {
           const data = d as ChangeData;
           return (
             <div className="mb-5 space-y-3">
@@ -85,6 +85,7 @@ export default function ChangePage() {
                           </div>
                         </div>
                         <StatusBadge status={a.status} />
+                        {a.status === 'requested' && <RemoveApprover approval={a} onDone={refresh} />}
                       </li>
                     ))}
                   </ul>
@@ -101,6 +102,48 @@ export default function ChangePage() {
         isDeleted: (c) => c.is_deleted,
       }}
     />
+  );
+}
+
+/** Account admins can take an approver off a pending approval (for example someone who has left). */
+function RemoveApprover({ approval, onDone }: { approval: Approval; onDone: () => void }) {
+  const { data: me } = useMe();
+  const [open, setOpen] = React.useState(false);
+  const [reason, setReason] = React.useState('');
+  const remove = useMutation({
+    mutationFn: () => v2.del(`/approvals/${approval.id}?reason=${encodeURIComponent(reason)}`),
+    onSuccess: () => {
+      toast.success(`${approval.approver?.name ?? 'Approver'} removed`);
+      setOpen(false);
+      setReason('');
+      onDone();
+    },
+    onError: (e) => toast.error(parseApiError(e).message),
+  });
+  if (!me?.is_account_admin) return null;
+  return (
+    <>
+      <Btn size="sm" variant="ghost" onClick={() => setOpen(true)}>
+        Remove
+      </Btn>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={`Remove ${approval.approver?.name ?? 'approver'}?`}
+        size="sm"
+        footer={
+          <>
+            <Btn onClick={() => setOpen(false)}>Cancel</Btn>
+            <Btn variant="danger" loading={remove.isPending} onClick={() => remove.mutate()}>
+              Remove approver
+            </Btn>
+          </>
+        }
+      >
+        <p className="mb-2 text-sm text-slate-600">Their approval is cancelled and kept in the history. The change then follows the remaining approvers; with none left it goes back to planning.</p>
+        <TextArea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Reason, e.g. left the organisation" />
+      </Modal>
+    </>
   );
 }
 
