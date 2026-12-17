@@ -154,8 +154,12 @@ function LoginForm() {
 
   // Single sign-on: offered when the typed email's domain has a provider.
   const [sso, setSso] = React.useState<{ enabled: boolean; provider_name?: string }>({ enabled: false });
+  // On a single sign-on domain the password box is hidden unless asked for.
+  const [usePassword, setUsePassword] = React.useState(false);
+  const ssoOnly = sso.enabled && !usePassword;
   React.useEffect(() => {
     const value = email.trim();
+    setUsePassword(false);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) {
       setSso({ enabled: false });
       return;
@@ -396,6 +400,10 @@ function LoginForm() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (ssoOnly) {
+            startSso();
+            return;
+          }
           if (!email.trim() || !password) {
             setError('Enter your email and password.');
             return;
@@ -407,23 +415,25 @@ function LoginForm() {
         <Field label="Work email">
           <TextInput type="email" autoComplete="username webauthn" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" autoFocus={!email} />
         </Field>
-        <Field
-          label={
-            <span className="flex items-center justify-between">
-              Password
-              <Link href="/forgot-password" className="text-xs font-medium text-blue-600 hover:text-blue-700">
-                Forgot password?
-              </Link>
-            </span>
-          }
-        >
-          <div className="relative">
-            <TextInput type={show ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="pr-10" autoFocus={!!email} />
-            <button type="button" aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow((v) => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
-              {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
-          </div>
-        </Field>
+        {!ssoOnly && (
+          <Field
+            label={
+              <span className="flex items-center justify-between">
+                Password
+                <Link href="/forgot-password" className="text-xs font-medium text-blue-600 hover:text-blue-700">
+                  Forgot password?
+                </Link>
+              </span>
+            }
+          >
+            <div className="relative">
+              <TextInput type={show ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="pr-10" autoFocus={!!email} />
+              <button type="button" aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow((v) => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
+                {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </Field>
+        )}
         {errorBox}
         {unverified && (
           <div className="space-y-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-900">
@@ -431,13 +441,29 @@ function LoginForm() {
             <ResendVerification email={email} className="w-full" />
           </div>
         )}
-        <Btn type="submit" variant="primary" className="w-full" loading={busy}>
-          Sign in
-        </Btn>
-        {sso.enabled && (
-          <Btn type="button" variant="secondary" className="w-full" loading={busy} onClick={startSso}>
-            <ShieldCheck className="h-4 w-4" /> Sign in with {sso.provider_name || 'single sign-on'}
-          </Btn>
+        {ssoOnly ? (
+          <>
+            <Btn type="submit" variant="primary" className="w-full" loading={busy}>
+              <ShieldCheck className="h-4 w-4" /> Sign in with {sso.provider_name || 'single sign-on'}
+            </Btn>
+            <p className="text-center text-xs text-slate-500">
+              Your organization signs in with {sso.provider_name || 'single sign-on'}.{' '}
+              <button type="button" onClick={() => { setError(''); setUsePassword(true); }} className="font-medium text-blue-600 hover:text-blue-700">
+                Use a password instead
+              </button>
+            </p>
+          </>
+        ) : (
+          <>
+            <Btn type="submit" variant="primary" className="w-full" loading={busy}>
+              Sign in
+            </Btn>
+            {sso.enabled && (
+              <Btn type="button" variant="secondary" className="w-full" loading={busy} onClick={startSso}>
+                <ShieldCheck className="h-4 w-4" /> Sign in with {sso.provider_name || 'single sign-on'}
+              </Btn>
+            )}
+          </>
         )}
         {passkeysSupported() && (
           <>
