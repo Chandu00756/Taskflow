@@ -9,6 +9,7 @@ import { Btn, Card, Checkbox, LoadingBlock, PageHeader, Stat, TextInput, useConf
 import { v2, parseApiError } from '@/lib/itsm/api';
 import { TIME_ZONES } from '@/lib/itsm/format';
 import type { CustomStatus, HelpdeskSettings } from '@/lib/itsm/types';
+import { SSOConfigCard } from '@/components/profile/sso';
 
 type SettingsData = {
   settings: HelpdeskSettings;
@@ -171,6 +172,7 @@ export default function AccountSettingsPage() {
           { name: 'password_require_number', label: 'Require a number', type: 'checkbox' },
           { name: 'password_require_special', label: 'Require a special character', type: 'checkbox' },
         ], <p className="mt-3 text-xs text-slate-500">Accounts lock for 15 minutes after 5 failed sign-in attempts. Admins can unlock them from Agents or Requesters.</p>)}
+        <SSOConfigCard />
       </div>
       <div className="mt-5 flex justify-end">
         <Btn variant="primary" disabled={!dirty} loading={save.isPending} onClick={() => save.mutate(undefined)}>Save changes</Btn>

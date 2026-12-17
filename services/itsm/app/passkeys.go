@@ -407,11 +407,16 @@ func (a *App) passwordLogin(c *Ctx) error {
 		return errForbidden("Please verify your email address before signing in. Use the link we sent to your inbox, or request a new one.")
 	}
 	c.DB().Table("users").Where("id = ?", u.ID).Updates(map[string]interface{}{"failed_login_attempts": 0, "locked_until": nil})
+	return a.afterFirstFactor(c, u.ID, u.Role)
+}
 
+// afterFirstFactor runs after a password or single sign-on succeeded: accounts
+// with a passkey (or a role that needs one) get the passkey step, others a session.
+func (a *App) afterFirstFactor(c *Ctx, userID, role string) error {
 	var keys int64
-	c.DB().Model(&Passkey{}).Where("user_id = ?", u.ID).Count(&keys)
-	if keys > 0 || passkeyRequiredRole(u.Role) {
-		step, err := issueStepToken(c.DB(), u.ID)
+	c.DB().Model(&Passkey{}).Where("user_id = ?", userID).Count(&keys)
+	if keys > 0 || passkeyRequiredRole(role) {
+		step, err := issueStepToken(c.DB(), userID)
 		if err != nil {
 			return err
 		}
@@ -420,12 +425,12 @@ func (a *App) passwordLogin(c *Ctx) error {
 		}
 		res := loginResult{PasskeySetupRequired: true, StepToken: step, EmailCodeRequired: a.setupEmailCodeRequired()}
 		if res.EmailCodeRequired {
-			r, _ := findAccount(c.DB(), "id = ?", u.ID)
+			r, _ := findAccount(c.DB(), "id = ?", userID)
 			a.sendSetupCode(c, r)
 		}
 		return c.JSON(http.StatusOK, res)
 	}
-	return a.completeSignIn(c, u.ID, nil)
+	return a.completeSignIn(c, userID, nil)
 }
 
 // sendSetupCode emails a code that confirms the person setting up a first

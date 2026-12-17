@@ -39,6 +39,8 @@ type Config struct {
 	SMTPMaxPerDay   int
 	MaxUploadBytes  int64
 	RefreshTokenTTL time.Duration
+	// SecretKey (the JWT secret) derives the key that seals single sign-on client secrets.
+	SecretKey string
 }
 
 // App wires the database, auth and HTTP routes together.

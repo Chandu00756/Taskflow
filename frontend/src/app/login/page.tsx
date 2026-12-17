@@ -129,23 +129,71 @@ function LoginForm() {
     await finish(res);
   };
 
+  /** After a password or single sign-on: a passkey step, a first passkey, or a session. */
+  const afterFirstFactor = async (res: LoginResult) => {
+    if (res.passkey_required && res.step_token) {
+      setStep(res.step_token);
+      setStage('passkey');
+      if (passkeysSupported()) await passkeyStep(res.step_token);
+      return;
+    }
+    if (res.passkey_setup_required && res.step_token) {
+      setStep(res.step_token);
+      setNeedsCode(!!res.email_code_required);
+      setStage('setup');
+      return;
+    }
+    await complete(res);
+  };
+
   const submitPassword = () =>
     run(async () => {
       const res = await v2.post<LoginResult>('/auth/login', { email: email.trim(), password });
-      if (res.passkey_required && res.step_token) {
-        setStep(res.step_token);
-        setStage('passkey');
-        if (passkeysSupported()) await passkeyStep(res.step_token);
-        return;
-      }
-      if (res.passkey_setup_required && res.step_token) {
-        setStep(res.step_token);
-        setNeedsCode(!!res.email_code_required);
-        setStage('setup');
-        return;
-      }
-      await complete(res);
+      await afterFirstFactor(res);
     });
+
+  // Single sign-on: offered when the typed email's domain has a provider.
+  const [sso, setSso] = React.useState<{ enabled: boolean; provider_name?: string }>({ enabled: false });
+  React.useEffect(() => {
+    const value = email.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) {
+      setSso({ enabled: false });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      v2.get<{ enabled: boolean; provider_name?: string }>('/auth/sso/discover', { email: value })
+        .then(setSso)
+        .catch(() => setSso({ enabled: false }));
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [email]);
+
+  const startSso = () =>
+    run(async () => {
+      const res = await v2.post<{ authorize_url: string }>('/auth/sso/start', { email: email.trim() });
+      window.location.assign(res.authorize_url);
+    });
+
+  // The provider sends the browser back here with ?code=&state= (or ?error=&state=).
+  const ssoHandled = React.useRef(false);
+  React.useEffect(() => {
+    const state = sp.get('state');
+    if (!state || ssoHandled.current) return;
+    ssoHandled.current = true;
+    const code = sp.get('code') ?? '';
+    const providerError = sp.get('error') ?? '';
+    window.history.replaceState(null, '', '/login');
+    void run(async () => {
+      const res = await v2.post<LoginResult & { linked?: boolean; email?: string; provider_name?: string }>('/auth/sso/callback', { state, code, error: providerError });
+      if (res.linked) {
+        toast.success(`${res.provider_name ?? 'Single sign-on'} account ${res.email ?? ''} linked`);
+        router.replace('/profile');
+        return;
+      }
+      await afterFirstFactor(res);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const passkeyStep = async (token: string) => {
     const ceremony = await v2.post<Ceremony>('/auth/passkey/options', { step_token: token });
@@ -386,6 +434,11 @@ function LoginForm() {
         <Btn type="submit" variant="primary" className="w-full" loading={busy}>
           Sign in
         </Btn>
+        {sso.enabled && (
+          <Btn type="button" variant="secondary" className="w-full" loading={busy} onClick={startSso}>
+            <ShieldCheck className="h-4 w-4" /> Sign in with {sso.provider_name || 'single sign-on'}
+          </Btn>
+        )}
         {passkeysSupported() && (
           <>
             <div className="flex items-center gap-3 text-xs text-slate-400">

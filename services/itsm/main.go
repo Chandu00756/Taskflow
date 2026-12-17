@@ -103,6 +103,7 @@ func main() {
 		SMTPMaxPerDay:    mailPerDay,
 		MaxUploadBytes:   maxUpload << 20,
 		RefreshTokenTTL:  cfg.JWT.RefreshTokenDuration,
+		SecretKey:        cfg.JWT.SecretKey,
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
