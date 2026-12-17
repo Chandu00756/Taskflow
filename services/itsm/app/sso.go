@@ -321,7 +321,7 @@ func (a *App) beginSSO(c *Ctx, cfg *SSOConfig, purpose string, userID *string, l
 		"nonce":                 {nonce},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(challenge[:])},
 		"code_challenge_method": {"S256"},
-		"prompt":                {"select_account"},
+		// No "prompt": Zoho answers prompt=select_account with HTTP 400.
 	}
 	if loginHint != "" {
 		q.Set("login_hint", loginHint)
