@@ -78,7 +78,7 @@ export default function OnboardingEmailsPage() {
         subtitle="The emails a joiner or leaver request sends, and when. They go out from the service desk with your branding."
         icon={<MailPlus className="h-5 w-5" />}
         breadcrumbs={[{ label: 'Admin', href: '/admin' }, { label: 'Onboarding emails' }]}
-        actions={<Btn variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ ...blank(flow), position: items.length + 1 })}>Add email</Btn>}
+        actions={<Btn variant="primary" className="whitespace-nowrap" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing({ ...blank(flow), position: items.length + 1 })}>Add email</Btn>}
       />
       <Tabs className="mb-5" value={flow} onChange={(v) => setFlow(v as 'joiner' | 'leaver')} tabs={[{ value: 'joiner', label: 'Joiners' }, { value: 'leaver', label: 'Leavers' }]} />
       {editing ? (
@@ -155,7 +155,8 @@ function Editor({ value, placeholders, onClose }: { value: Partial<OnboardingEma
   }, [e]);
   const anchors = (e.flow === 'leaver' ? ['approved', 'last_day'] : ['approved', 'account_ready', 'start_date']).map((a) => ({ value: a, label: ANCHORS[a] }));
   const dated = e.anchor === 'start_date' || e.anchor === 'last_day';
-  const brackets = /\[[^\]]+\]/.test(`${e.subject} ${e.title} ${e.body}`);
+  // [if taskflow] / [if mailbox] are conditions, not blanks to fill in.
+  const brackets = /\[(?!if (?:taskflow|mailbox)\])[^\]]+\]/i.test(`${e.subject} ${e.title} ${e.body}`);
   return (
     <div className="grid gap-5 xl:grid-cols-2">
       <Card title={e.id ? `Edit: ${value.name}` : 'New email'}>
@@ -169,7 +170,7 @@ function Editor({ value, placeholders, onClose }: { value: Partial<OnboardingEma
           <Field label="Heading in the email">
             <TextInput value={e.title ?? ''} onChange={(x) => set({ title: x.target.value })} />
           </Field>
-          <Field label="Text" error={errors.body} hint="Blank line = new paragraph. **bold** for bold. Links become clickable.">
+          <Field label="Text" error={errors.body} hint="Blank line = new paragraph. **bold** for bold. Links become clickable. Start a paragraph with [if taskflow] or [if mailbox] to send it only to people who get that.">
             <TextArea rows={10} value={e.body ?? ''} onChange={(x) => set({ body: x.target.value })} />
           </Field>
           <div className="flex flex-wrap gap-1">

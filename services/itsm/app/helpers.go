@@ -241,6 +241,45 @@ func (c *Ctx) userInOrg(id string) bool {
 	return n > 0
 }
 
+// activeUsers keeps the ids that belong to active people in the caller's org,
+// in their original order and without repeats. A deactivated person can no
+// longer be asked to approve, notified as a group member, and so on.
+func (c *Ctx) activeUsers(ids []string) []string {
+	ids = uniq(ids)
+	var valid []string
+	for _, id := range ids {
+		if isUUID(id) {
+			valid = append(valid, id)
+		}
+	}
+	if len(valid) == 0 {
+		return nil
+	}
+	var active []string
+	c.DB().Table("users").Where("org_id = ? AND is_active AND id IN ?", c.P.OrgID, valid).Pluck("id", &active)
+	keep := map[string]bool{}
+	for _, id := range active {
+		keep[strings.ToLower(id)] = true
+	}
+	var out []string
+	for _, id := range valid {
+		if keep[strings.ToLower(id)] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// activeGroupMembers lists the active people in a group (members and
+// observers). Someone deactivated while still listed in a group is left out.
+func activeGroupMembers(db *gorm.DB, orgID, groupID string) []string {
+	var ids []string
+	db.Table("itsm_group_members gm").Joins("JOIN users u ON u.id = gm.user_id").
+		Where("gm.org_id = ? AND gm.group_id = ? AND u.is_active", orgID, groupID).
+		Order("gm.created_at, gm.user_id").Pluck("gm.user_id", &ids)
+	return ids
+}
+
 // agentInOrg verifies that a user is an active agent in the caller's org.
 func (c *Ctx) agentInOrg(id string) bool {
 	if !isUUID(id) {

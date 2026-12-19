@@ -422,6 +422,7 @@ func (a *App) placeRequest(c *Ctx) error {
 		default:
 			approvers = stringsFrom(it.ApproverIDs)
 		}
+		approvers = c.activeUsers(approvers)
 		if len(approvers) == 0 {
 			// Fall back to account admins so the request is never stuck.
 			c.DB().Table("users").Where("org_id = ? AND role IN ('org_admin','admin') AND is_active", c.P.OrgID).Limit(1).Pluck("id", &approvers)

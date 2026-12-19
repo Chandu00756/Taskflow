@@ -136,7 +136,7 @@ func TestZohoPeopleE2E(t *testing.T) {
 		`CREATE TABLE IF NOT EXISTS organizations (id uuid PRIMARY KEY, name text NOT NULL, domain text, description text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
 		`CREATE TABLE IF NOT EXISTS users (id uuid PRIMARY KEY, email text UNIQUE NOT NULL, username text UNIQUE NOT NULL, password text, full_name text,
 			role text NOT NULL DEFAULT 'member', org_id uuid, must_change_password boolean DEFAULT false, has_logged_in boolean DEFAULT false,
-			failed_login_attempts int DEFAULT 0, security_questions text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
+			failed_login_attempts int DEFAULT 0, security_questions text, last_login timestamptz, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
 	} {
 		if err := db.Exec(s).Error; err != nil {
 			t.Fatal(err)

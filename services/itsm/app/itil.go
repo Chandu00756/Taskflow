@@ -878,11 +878,19 @@ func (c *Ctx) approvalDTOs(items []Approval) []ApprovalDTO {
 }
 
 // requestApprovals creates approval requests and notifies approvers.
+// Deactivated people are skipped: they can no longer respond.
 func (a *App) requestApprovals(c *Ctx, tx *gorm.DB, entityType, entityID, subject string, approverIDs []string) (int, error) {
 	created := 0
+	active := map[string]bool{}
+	for _, id := range c.activeUsers(approverIDs) {
+		active[id] = true
+	}
 	for _, requested := range uniq(approverIDs) {
 		if !c.userInOrg(requested) {
 			return 0, errValidation(map[string]string{"approver_ids": "contains an unknown user"})
+		}
+		if !active[requested] {
+			continue
 		}
 		id, delegated := delegateFor(c, requested)
 		onBehalf := ""
@@ -924,12 +932,18 @@ func (a *App) requestChangeApproval(c *Ctx) error {
 	}
 	ids := in.ApproverIDs
 	if isUUID(in.GroupID) {
-		var members []string
-		c.DB().Model(&GroupMember{}).Where("org_id = ? AND group_id = ?", c.P.OrgID, in.GroupID).Pluck("user_id", &members)
-		ids = append(ids, members...)
+		ids = append(ids, activeGroupMembers(c.DB(), c.P.OrgID, in.GroupID)...)
 	}
 	if len(uniq(ids)) == 0 {
 		return errValidation(map[string]string{"approver_ids": "select at least one approver"})
+	}
+	for _, id := range uniq(ids) {
+		if !c.userInOrg(id) {
+			return errValidation(map[string]string{"approver_ids": "contains an unknown user"})
+		}
+	}
+	if len(c.activeUsers(ids)) == 0 {
+		return errValidation(map[string]string{"approver_ids": "select at least one active approver; deactivated people cannot approve"})
 	}
 	s := c.settings()
 	err := c.DB().Transaction(func(tx *gorm.DB) error {
@@ -1055,9 +1069,7 @@ func (a *App) resolveApprovalOutcome(c *Ctx, tx *gorm.DB, entityType, entityID s
 		} else {
 			tx.Model(&RequestedItem{}).Where("org_id = ? AND ticket_id = ? AND stage = 'requested'", c.P.OrgID, t.ID).Update("stage", "in_progress")
 			if t.GroupID != nil {
-				var members []string
-				tx.Model(&GroupMember{}).Where("group_id = ?", *t.GroupID).Pluck("user_id", &members)
-				for _, m := range members {
+				for _, m := range activeGroupMembers(tx, t.OrgID, *t.GroupID) {
 					notify(tx, m, "request_approved", "Request "+ticketDisplayID(c.settings(), &t)+" approved and ready for fulfilment", t.Subject, map[string]string{"ticket_id": t.ID})
 				}
 			}

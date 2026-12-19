@@ -69,3 +69,31 @@ func approverName(db *gorm.DB, userID string) string {
 	}
 	return name
 }
+
+// cancelApprovalsOf cancels every pending approval held by one person, for
+// example when they are deactivated. Each approval is kept as "cancelled" with
+// the reason, and each record then settles on the approvers that remain, the
+// same way as when an admin removes an approver by hand.
+func (a *App) cancelApprovalsOf(c *Ctx, tx *gorm.DB, userID, reason string) error {
+	var pending []Approval
+	if err := tx.Where("org_id = ? AND approver_id = ? AND status = 'requested'", c.P.OrgID, userID).Find(&pending).Error; err != nil {
+		return err
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	approver := approverName(tx, userID)
+	n := now()
+	for _, ap := range pending {
+		if err := tx.Model(&Approval{}).Where("id = ?", ap.ID).Updates(map[string]interface{}{
+			"status": "cancelled", "remark": truncate("Cancelled by "+c.P.Name+": "+reason, 1000), "responded_at": &n,
+		}).Error; err != nil {
+			return err
+		}
+		c.activity(tx, ap.EntityType, ap.EntityID, "approval", "removed "+approver+" as an approver: "+reason, nil)
+		if err := a.settleAfterRemoval(c, tx, ap.EntityType, ap.EntityID); err != nil {
+			return err
+		}
+	}
+	return nil
+}

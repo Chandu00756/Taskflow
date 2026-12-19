@@ -534,7 +534,8 @@ func (a *App) getZoho(c *Ctx) error {
 		if conn.Scopes != "" {
 			out.Scopes = strings.Fields(strings.ReplaceAll(conn.Scopes, ",", " "))
 		}
-		if out.Connected {
+		if out.Connected && len(out.Scopes) > 0 {
+			// Only when Zoho reported what it granted; an empty list means unknown, not nothing.
 			out.MissingScopes = missingScopes(out.Scopes)
 		}
 	}

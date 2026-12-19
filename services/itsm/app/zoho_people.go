@@ -296,7 +296,7 @@ func (a *App) startPeopleJob(db *gorm.DB, orgID, ticketID, riID, kind string, f 
 		domain, dc = conn.MailDomain, conn.DataCenter
 	}
 	vars := map[string]string{
-		"org_name": s.HelpdeskName, "taskflow_url": strings.TrimRight(a.Cfg.PublicURL, "/"),
+		"org_name": orgDisplayName(db, orgID, s), "taskflow_url": strings.TrimRight(a.Cfg.PublicURL, "/"),
 		"zoho_signin_url": "https://accounts.zoho." + dc, "personal_email": strings.ToLower(f.str("personal_email")),
 	}
 	job := PeopleJob{Base: Base{OrgID: orgID}, TicketID: ticketID, RequestedItemID: riID, Kind: kind, State: "queued",
@@ -360,6 +360,16 @@ func (a *App) startPeopleJob(db *gorm.DB, orgID, ticketID, riID, kind string, f 
 		}
 	}
 	a.jobNote(db, &job, "**"+titleCase(kind)+" automation started** after approval.", nil)
+}
+
+// orgDisplayName is the organization's own name ("Kairvo"), not its help desk's.
+func orgDisplayName(db *gorm.DB, orgID string, s *Settings) string {
+	var name string
+	db.Table("organizations").Select("name").Where("id = ?", orgID).Scan(&name)
+	if strings.TrimSpace(name) != "" {
+		return strings.TrimSpace(name)
+	}
+	return s.HelpdeskName
 }
 
 // queueOnboarding fills in one email for a job and queues it for its time.

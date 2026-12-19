@@ -505,9 +505,7 @@ func (a *App) afterTicketCreated(c *Ctx, t *Ticket, s *Settings) {
 	if t.ResponderID != nil {
 		a.notifyAssignment(c, t, s, vars)
 	} else if t.GroupID != nil {
-		var members []string
-		db.Model(&GroupMember{}).Where("group_id = ?", *t.GroupID).Pluck("user_id", &members)
-		for _, m := range members {
+		for _, m := range activeGroupMembers(db, t.OrgID, *t.GroupID) {
 			notify(db, m, "ticket_new", "New ticket "+vars["ticket.id"]+" in "+vars["ticket.group"], t.Subject, map[string]string{"ticket_id": t.ID})
 			if email, _ := a.userEmail(db, m); email != "" {
 				a.queueEmail(c.R.Context(), db, t.OrgID, "ticket_assigned_group", email, vars, "ticket", t.ID)

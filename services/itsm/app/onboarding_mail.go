@@ -312,6 +312,7 @@ func (a *App) previewOnboardingEmail(c *Ctx) error {
 		return err
 	}
 	vars := sampleOnboardingVars(c.settings(), a.Cfg.PublicURL)
+	vars["org_name"] = orgDisplayName(c.DB(), c.P.OrgID, c.settings())
 	var details []mailer.Detail
 	if in.Credentials {
 		details = []mailer.Detail{{Label: "Work email", Value: vars["work_email"]}, {Label: "Zoho one-time password", Value: "Ab3!sample-only"},

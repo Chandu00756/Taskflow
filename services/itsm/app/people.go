@@ -829,6 +829,14 @@ func (a *App) setActive(active bool) handlerFunc {
 				tx.Model(&Ticket{}).Where("org_id = ? AND responder_id = ? AND status NOT IN ('resolved','closed')", c.P.OrgID, r.ID).Update("responder_id", nil)
 				tx.Where("user_id = ?", r.ID).Delete(&APIKey{})
 				tx.Model(&RefreshSession{}).Where("user_id = ? AND revoked_at IS NULL", r.ID).Update("revoked_at", now())
+				// A deactivated person leaves every group (as member and observer)
+				// and stops leading any, so group approvals, notices and
+				// assignment no longer reach them.
+				tx.Where("org_id = ? AND user_id = ?", c.P.OrgID, r.ID).Delete(&GroupMember{})
+				tx.Model(&AgentGroup{}).Where("org_id = ? AND leader_id = ?", c.P.OrgID, r.ID).Update("leader_id", nil)
+				if err := a.cancelApprovalsOf(c, tx, r.ID, "approver deactivated"); err != nil {
+					return err
+				}
 			}
 			return nil
 		})
