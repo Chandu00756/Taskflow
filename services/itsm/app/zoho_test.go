@@ -244,3 +244,52 @@ func TestMissingScopes(t *testing.T) {
 		t.Fatalf("scope names must compare without case: %v", got)
 	}
 }
+
+func TestDiscoverMailZOID(t *testing.T) {
+	var mode string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oauth/v2/token", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"access-1"}`))
+	})
+	mux.HandleFunc("/api/organization/", func(w http.ResponseWriter, r *http.Request) {
+		switch mode {
+		case "with-id":
+			_, _ = w.Write([]byte(`{"status":{"code":200},"data":{"zoid":60098041702,"companyName":"Kairvo"}}`))
+		case "no-id":
+			_, _ = w.Write([]byte(`{"status":{"code":200},"data":{"companyName":"Kairvo"}}`))
+		default:
+			w.WriteHeader(401)
+			_, _ = w.Write([]byte(`{"data":{"errorCode":"INVALID_OAUTHSCOPE"}}`))
+		}
+	})
+	mux.HandleFunc("/api/organization", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(404) // the bare path is not an endpoint
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	oldEndpoints, oldHTTP := zohoEndpoints, zohoHTTP
+	zohoEndpoints = func(string) (string, string, string) { return srv.URL, srv.URL, srv.URL }
+	zohoHTTP = srv.Client()
+	defer func() { zohoEndpoints, zohoHTTP = oldEndpoints, oldHTTP }()
+
+	a := &App{Cfg: Config{SecretKey: "test-key"}}
+	refresh, _ := a.sealSecret("r")
+	secret, _ := a.sealSecret("s")
+	for _, c := range []struct{ mode, wantZOID, wantErr string }{
+		{"with-id", "60098041702", ""},
+		{"no-id", "60098041702", ""},
+		{"refused", "", "missing permission"},
+	} {
+		mode = c.mode
+		conn := &ZohoConnection{OrgID: "org-mail-" + c.mode, DataCenter: "in", ClientID: "c", ClientSecretSealed: secret,
+			RefreshTokenSealed: refresh, ZohoOrgID: "60098041702", MailError: "old error"}
+		z := &zohoClient{a: a, conn: conn}
+		z.discoverMail(context.Background())
+		if conn.MailZOID != c.wantZOID || (c.wantErr == "") != (conn.MailError == "") || !strings.Contains(conn.MailError, c.wantErr) {
+			t.Errorf("%s: zoid %q error %q", c.mode, conn.MailZOID, conn.MailError)
+		}
+	}
+	if mailZOID(json.RawMessage(`[{"zoid":"7"}]`)) != "7" || mailZOID(json.RawMessage(`{}`)) != "" {
+		t.Fatal("zoid not read from a list answer")
+	}
+}

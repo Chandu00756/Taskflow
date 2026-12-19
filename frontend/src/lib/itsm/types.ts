@@ -1080,6 +1080,7 @@ export interface ZohoStatus {
   zoho_org_id: string;
   zoho_org_name: string;
   mail_ready: boolean;
+  mail_error: string;
   scopes: string[];
   missing_scopes: string[];
   connected_at: string | null;

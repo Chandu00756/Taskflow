@@ -127,6 +127,11 @@ function ZohoCard() {
               Last sync {data.last_sync_at ? fmtDateTime(data.last_sync_at) : 'never'}
               {counts.length > 0 && <> · {counts.map(([k, n]) => `${n} ${KIND_LABELS[k] ?? k}`).join(', ')}</>}
             </div>
+            {!data.mail_ready && data.mail_error && (
+              <div className="rounded-md bg-amber-50 p-2 text-amber-900">
+                Zoho Mail: {data.mail_error}. Click <b>Sync now</b> to try again, or <b>Connect again</b> if a Zoho Mail permission is missing.
+              </div>
+            )}
             {data.last_sync_error && <div className="rounded-md bg-rose-50 p-2 text-rose-800">{data.last_sync_error}</div>}
             {data.missing_scopes.length > 0 && (
               <div className="rounded-md bg-amber-50 p-2 text-amber-900">

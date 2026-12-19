@@ -46,6 +46,7 @@ type ZohoConnection struct {
 	ZohoOrgName        string     `json:"zoho_org_name"`
 	MailZOID           string     `json:"mail_zoid"`
 	MailDomain         string     `json:"mail_domain"`
+	MailError          string     `gorm:"type:text" json:"mail_error"` // why Zoho Mail could not be reached
 	ConnectedByID      *string    `gorm:"type:uuid" json:"connected_by_id"`
 	ConnectedAt        *time.Time `json:"connected_at"`
 	LastSyncAt         *time.Time `json:"last_sync_at"`
@@ -513,6 +514,7 @@ type zohoStatusDTO struct {
 	ZohoOrgID     string         `json:"zoho_org_id"`
 	ZohoOrgName   string         `json:"zoho_org_name"`
 	MailReady     bool           `json:"mail_ready"`
+	MailError     string         `json:"mail_error"`
 	Scopes        []string       `json:"scopes"`
 	MissingScopes []string       `json:"missing_scopes"`
 	ConnectedAt   *time.Time     `json:"connected_at"`
@@ -529,7 +531,7 @@ func (a *App) getZoho(c *Ctx) error {
 	if conn, ok := zohoConnectionFor(c.DB(), c.P.OrgID); ok {
 		out.Connected = conn.connected()
 		out.DataCenter, out.ClientID, out.HasSecret, out.MailDomain = conn.DataCenter, conn.ClientID, conn.ClientSecretSealed != "", conn.MailDomain
-		out.ZohoOrgID, out.ZohoOrgName, out.MailReady = conn.ZohoOrgID, conn.ZohoOrgName, conn.MailZOID != ""
+		out.ZohoOrgID, out.ZohoOrgName, out.MailReady, out.MailError = conn.ZohoOrgID, conn.ZohoOrgName, conn.MailZOID != "", conn.MailError
 		out.ConnectedAt, out.LastSyncAt, out.LastSyncError = conn.ConnectedAt, conn.LastSyncAt, conn.LastSyncError
 		if conn.Scopes != "" {
 			out.Scopes = strings.Fields(strings.ReplaceAll(conn.Scopes, ",", " "))
@@ -735,19 +737,72 @@ func (z *zohoClient) discover(ctx context.Context) error {
 		return errors.New("this Zoho account belongs to no Zoho Directory organization")
 	}
 	z.conn.ZohoOrgID, z.conn.ZohoOrgName = orgs.Orgs[0].OrgID.String(), orgs.Orgs[0].DisplayName
-	var mailOrg struct {
-		Data struct {
-			ZOID json.Number `json:"zoid"`
-		} `json:"data"`
-	}
-	if err := z.mail(ctx, http.MethodGet, "/organization", nil, &mailOrg); err == nil {
-		z.conn.MailZOID = mailOrg.Data.ZOID.String()
-	}
+	z.discoverMail(ctx)
 	return nil
 }
 
-// POST /integrations/zoho/sync
+// discoverMail finds the Zoho Mail organization id (zoid). Zoho documents
+// GET /api/organization/{zoid}; the zoid is normally the Directory org id, so
+// that is tried after the bare path. The reason for a failure is kept in
+// MailError so the Integrations page can show it.
+func (z *zohoClient) discoverMail(ctx context.Context) {
+	z.conn.MailError = ""
+	var last error
+	for _, path := range []string{"/organization/" + z.conn.ZohoOrgID, "/organization"} {
+		if strings.HasSuffix(path, "/") {
+			continue
+		}
+		var out struct {
+			Data json.RawMessage `json:"data"`
+		}
+		if err := z.mail(ctx, http.MethodGet, path, nil, &out); err != nil {
+			if last == nil {
+				last = err // the documented path's answer is the useful one
+			}
+			continue
+		}
+		if zoid := mailZOID(out.Data); zoid != "" {
+			z.conn.MailZOID = zoid
+			return
+		}
+		if path != "/organization" {
+			// The org answered without repeating its id: the id we asked with is the zoid.
+			z.conn.MailZOID = z.conn.ZohoOrgID
+			return
+		}
+		if last == nil {
+			last = errors.New("Zoho Mail answered without an organization id")
+		}
+	}
+	if last != nil {
+		z.conn.MailError = truncate(last.Error(), 500)
+	}
+}
+
+// mailZOID reads the zoid from Zoho Mail's answer, a single record or a list.
+func mailZOID(raw json.RawMessage) string {
+	type org struct {
+		ZOID json.Number `json:"zoid"`
+	}
+	var one org
+	if json.Unmarshal(raw, &one) == nil && one.ZOID.String() != "" {
+		return one.ZOID.String()
+	}
+	var many []org
+	if json.Unmarshal(raw, &many) == nil && len(many) > 0 {
+		return many[0].ZOID.String()
+	}
+	return ""
+}
+
+// POST /integrations/zoho/sync — also retries finding Zoho Mail when it is not ready.
 func (a *App) syncZohoNow(c *Ctx) error {
+	if conn, ok := zohoConnectionFor(c.DB(), c.P.OrgID); ok && conn.connected() && conn.MailZOID == "" && conn.ZohoOrgID != "" {
+		z := &zohoClient{a: a, conn: conn}
+		z.discoverMail(c.R.Context())
+		c.DB().Model(&ZohoConnection{}).Where("org_id = ?", c.P.OrgID).Updates(map[string]interface{}{
+			"mail_zoid": conn.MailZOID, "mail_error": conn.MailError})
+	}
 	if err := a.syncZoho(c.R.Context(), c.DB(), c.P.OrgID); err != nil {
 		return errBadRequest(err.Error())
 	}
